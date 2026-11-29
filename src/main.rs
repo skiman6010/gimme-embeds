@@ -1,7 +1,10 @@
 mod commands;
 mod helpers;
 
-use crate::commands::{ChatPreferences, InstagramDomainChoice};
+use crate::{
+    commands::{ChatPreferences, InstagramDomainChoice},
+    helpers::send_message_with_retry,
+};
 use dotenv::dotenv;
 use regex::Regex;
 use std::collections::HashMap;
@@ -63,24 +66,25 @@ async fn main() {
             ),
         ];
 
-        let anti_url_patterns = vec![
+        let anti_url_patterns = [
             Regex::new(r"(?P<url>twitter.com/i/events/\S+)").unwrap(),
             Regex::new(r"(?P<url>twitter.com/i/spaces/\S+)").unwrap(),
         ];
 
         for (re, replacement, enabled) in url_patterns {
             if *enabled
-                && re.is_match(&text)
-                && !anti_url_patterns.iter().any(|re| re.is_match(&text))
+                && re.is_match(text)
+                && !anti_url_patterns.iter().any(|re| re.is_match(text))
             {
                 log::info!("URL detected: {}", text);
-                let url_without_tracking = text.split('?').next().unwrap_or(&text);
+                let url_without_tracking = text.split('?').next().unwrap_or(text);
                 let new_url = re.replace(url_without_tracking, replacement);
                 log::info!("New URL: {}", new_url);
-                let _ = bot
-                    .send_message(msg.chat.id, new_url)
-                    .reply_parameters(ReplyParameters::new(msg.id))
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, new_url)
+                        .reply_parameters(ReplyParameters::new(msg.id)),
+                )
+                .await?;
                 break;
             }
         }

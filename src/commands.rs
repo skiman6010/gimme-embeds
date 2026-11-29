@@ -1,4 +1,4 @@
-use crate::helpers::save_preferences;
+use crate::helpers::{save_preferences, send_message_with_retry};
 use serde::{Deserialize, Serialize};
 use teloxide::{prelude::*, utils::command::BotCommands};
 #[derive(BotCommands, Clone)]
@@ -37,19 +37,14 @@ pub enum Command {
     UseZzInstagram,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]
 pub enum InstagramDomainChoice {
     Ddinstagram,
+    #[default]
     Kkinstagram,
     Instagramez,
     Kksave,
     Zzinstagram,
-}
-
-impl Default for InstagramDomainChoice {
-    fn default() -> Self {
-        InstagramDomainChoice::Kkinstagram
-    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -73,83 +68,98 @@ pub async fn handler(
     if let Ok(command) = Command::parse(text, "embeds") {
         match command {
             Command::Help => {
-                let _ = bot
-                    .send_message(msg.chat.id, Command::descriptions().to_string())
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, Command::descriptions().to_string()),
+                )
+                .await?;
             }
             Command::EnableTwitter => {
                 preferences.embed_twitter = true;
-                let _ = bot
-                    .send_message(msg.chat.id, "Twitter embeds enabled.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Twitter embeds enabled."),
+                )
+                .await?;
             }
             Command::DisableTwitter => {
                 preferences.embed_twitter = false;
-                let _ = bot
-                    .send_message(msg.chat.id, "Twitter embeds disabled.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Twitter embeds disabled."),
+                )
+                .await?;
             }
             Command::EnableTiktok => {
                 preferences.embed_tiktok = true;
-                let _ = bot
-                    .send_message(msg.chat.id, "Tiktok embeds enabled.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Tiktok embeds enabled."),
+                )
+                .await?;
             }
             Command::DisableTiktok => {
                 preferences.embed_tiktok = false;
-                let _ = bot
-                    .send_message(msg.chat.id, "Tiktok embeds disabled.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Tiktok embeds disabled."),
+                )
+                .await?;
             }
             Command::EnableInstagram => {
                 preferences.embed_instagram = true;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds enabled.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds enabled."),
+                )
+                .await?;
             }
             Command::DisableInstagram => {
                 preferences.embed_instagram = false;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds disabled.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds disabled."),
+                )
+                .await?;
             }
             Command::EnableX => {
                 preferences.embed_x = true;
-                let _ = bot.send_message(msg.chat.id, "𝕏 embeds enabled.").await?;
+                let _ = send_message_with_retry(bot.send_message(msg.chat.id, "𝕏 embeds enabled."))
+                    .await?;
             }
             Command::DisableX => {
                 preferences.embed_x = false;
-                let _ = bot.send_message(msg.chat.id, "𝕏 embeds disabled.").await?;
+                let _ =
+                    send_message_with_retry(bot.send_message(msg.chat.id, "𝕏 embeds disabled."))
+                        .await?;
             }
             Command::UseDdInstagram => {
                 preferences.instagram_domain = InstagramDomainChoice::Ddinstagram;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds will use ddinstagram.com.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds will use ddinstagram.com."),
+                )
+                .await?;
             }
             Command::UseKkInstagram => {
                 preferences.instagram_domain = InstagramDomainChoice::Kkinstagram;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds will use kkinstagram.com.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds will use kkinstagram.com."),
+                )
+                .await?;
             }
             Command::UseInstagramez => {
                 preferences.instagram_domain = InstagramDomainChoice::Instagramez;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds will use instagramez.com.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds will use instagramez.com."),
+                )
+                .await?;
             }
             Command::UseKksave => {
                 preferences.instagram_domain = InstagramDomainChoice::Kksave;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds will use kksave.com.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds will use kksave.com."),
+                )
+                .await?;
             }
             Command::UseZzInstagram => {
                 preferences.instagram_domain = InstagramDomainChoice::Zzinstagram;
-                let _ = bot
-                    .send_message(msg.chat.id, "Instagram embeds will use zzinstagram.com.")
-                    .await?;
+                let _ = send_message_with_retry(
+                    bot.send_message(msg.chat.id, "Instagram embeds will use zzinstagram.com."),
+                )
+                .await?;
             }
         }
         save_preferences(chat_id, preferences).map_err(std::sync::Arc::new)?;
