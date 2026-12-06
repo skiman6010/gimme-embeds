@@ -2,16 +2,12 @@ mod commands;
 mod helpers;
 
 use crate::{
-    commands::{ChatPreferences, InstagramDomainChoice},
-    helpers::send_message_with_retry,
+    commands::{Command, InstagramDomainChoice},
+    helpers::{get_preferences, send_message_with_retry, PreferencesStore},
 };
 use dotenv::dotenv;
 use regex::Regex;
-use std::collections::HashMap;
-use teloxide::{
-    prelude::*,
-    types::{Me, ReplyParameters},
-};
+use teloxide::{prelude::*, types::ReplyParameters, utils::command::BotCommands};
 
 #[tokio::main]
 async fn main() {
@@ -22,31 +18,39 @@ async fn main() {
 
     let bot = Bot::from_env();
 
-    teloxide::repl(bot, answer).await;
+    if let Err(err) = bot.set_my_commands(Command::bot_commands()).await {
+        log::warn!("Failed to register bot commands: {err}");
+    }
 
-    async fn answer(bot: Bot, msg: Message, me: Me) -> ResponseResult<()> {
-        let text = msg.text().unwrap_or_default();
-        let chat_id = msg.chat.id.0;
-        helpers::load_preferences(chat_id);
-        let mut chat_preferences: HashMap<i64, ChatPreferences> = HashMap::new();
-        let preferences = chat_preferences
-            .entry(chat_id)
-            .or_insert_with(|| helpers::load_preferences(chat_id));
+    let handler = Update::filter_message()
+        .branch(teloxide::filter_command::<Command, _>().endpoint(commands::handler))
+        .branch(dptree::endpoint(handle_urls));
 
-        log::info!("Received message: {}", text);
+    Dispatcher::builder(bot, handler)
+        .dependencies(dptree::deps![PreferencesStore::default()])
+        .default_handler(|_| async {})
+        .enable_ctrlc_handler()
+        .build()
+        .dispatch()
+        .await;
+}
 
-        commands::handler(bot.clone(), msg.clone(), me.username(), preferences).await?;
+async fn handle_urls(bot: Bot, msg: Message, store: PreferencesStore) -> ResponseResult<()> {
+    let text = msg.text().unwrap_or_default();
+    log::info!("Received message: {}", text);
 
-        let instagram_domain_str = match preferences.instagram_domain {
-            InstagramDomainChoice::Ddinstagram => "ddinstagram.com",
-            InstagramDomainChoice::Kkinstagram => "kkinstagram.com",
-            InstagramDomainChoice::Instagramez => "instagramez.com",
-            InstagramDomainChoice::Kksave => "kksave.com",
-            InstagramDomainChoice::Zzinstagram => "zzinstagram.com",
-        };
-        let instagram_replacement = format!("${{prefix}}https://{instagram_domain_str}/${{chunk}}");
+    let preferences = get_preferences(&store, msg.chat.id.0).await;
 
-        let url_patterns = vec![
+    let instagram_domain_str = match preferences.instagram_domain {
+        InstagramDomainChoice::Ddinstagram => "ddinstagram.com",
+        InstagramDomainChoice::Kkinstagram => "kkinstagram.com",
+        InstagramDomainChoice::Instagramez => "instagramez.com",
+        InstagramDomainChoice::Kksave => "kksave.com",
+        InstagramDomainChoice::Zzinstagram => "zzinstagram.com",
+    };
+    let instagram_replacement = format!("${{prefix}}https://{instagram_domain_str}/${{chunk}}");
+
+    let url_patterns = vec![
             (
                 Regex::new(r#"(?i)(?P<prefix>^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?twitter\.com/(?P<chunk>[^\s?]+)(?:\?\S*)?"#).unwrap(),
                 "${prefix}https://vxtwitter.com/${chunk}",
@@ -69,28 +73,24 @@ async fn main() {
             ),
         ];
 
-        let anti_url_patterns = [
+    let anti_url_patterns = [
             Regex::new(r#"(?i)(?:^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?(?:twitter|x)\.com/i/events/\S+"#).unwrap(),
             Regex::new(r#"(?i)(?:^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?(?:twitter|x)\.com/i/spaces/\S+"#).unwrap(),
         ];
 
-        for (re, replacement, enabled) in url_patterns {
-            if *enabled
-                && re.is_match(text)
-                && !anti_url_patterns.iter().any(|re| re.is_match(text))
-            {
-                log::info!("URL detected: {}", text);
-                let new_url = re.replace(text, replacement);
-                log::info!("New URL: {}", new_url);
-                let _ = send_message_with_retry(
-                    bot.send_message(msg.chat.id, new_url)
-                        .reply_parameters(ReplyParameters::new(msg.id)),
-                )
-                .await?;
-                break;
-            }
+    for (re, replacement, enabled) in url_patterns {
+        if *enabled && re.is_match(text) && !anti_url_patterns.iter().any(|re| re.is_match(text)) {
+            log::info!("URL detected: {}", text);
+            let new_url = re.replace(text, replacement);
+            log::info!("New URL: {}", new_url);
+            let _ = send_message_with_retry(
+                bot.send_message(msg.chat.id, new_url)
+                    .reply_parameters(ReplyParameters::new(msg.id)),
+            )
+            .await?;
+            break;
         }
-
-        Ok(())
     }
+
+    Ok(())
 }

@@ -1,11 +1,14 @@
 use crate::commands::{ChatPreferences, InstagramDomainChoice};
-use std::{fs, io::ErrorKind, path::Path, time::Duration};
+use std::{collections::HashMap, fs, io::ErrorKind, path::Path, sync::Arc, time::Duration};
 use teloxide::{
     payloads::SendMessage,
     requests::{JsonRequest, Request, ResponseResult},
     types::Message,
     RequestError,
 };
+use tokio::sync::RwLock;
+
+pub type PreferencesStore = Arc<RwLock<HashMap<i64, ChatPreferences>>>;
 
 const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_millis(250),
@@ -41,6 +44,14 @@ pub async fn send_message_with_retry(request: JsonRequest<SendMessage>) -> Respo
     }
 }
 
+pub async fn get_preferences(store: &PreferencesStore, chat_id: i64) -> ChatPreferences {
+    if let Some(&prefs) = store.read().await.get(&chat_id) {
+        return prefs;
+    }
+    let prefs = load_preferences(chat_id);
+    *store.write().await.entry(chat_id).or_insert(prefs)
+}
+
 pub fn save_preferences(chat_id: i64, preferences: &ChatPreferences) -> std::io::Result<()> {
     let dir = Path::new("preferences");
     fs::create_dir_all(dir)?;
@@ -54,7 +65,7 @@ pub fn save_preferences(chat_id: i64, preferences: &ChatPreferences) -> std::io:
     Ok(())
 }
 
-pub fn load_preferences(chat_id: i64) -> ChatPreferences {
+fn load_preferences(chat_id: i64) -> ChatPreferences {
     let filename = format!("preferences/{chat_id}.json");
     let defaults = || ChatPreferences {
         embed_twitter: true,
