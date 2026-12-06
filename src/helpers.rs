@@ -1,10 +1,5 @@
 use crate::commands::{ChatPreferences, InstagramDomainChoice};
-use std::{
-    fs::{DirBuilder, File},
-    io::{Read, Write},
-    path::Path,
-    time::Duration,
-};
+use std::{fs, io::ErrorKind, path::Path, time::Duration};
 use teloxide::{
     payloads::SendMessage,
     requests::{JsonRequest, Request, ResponseResult},
@@ -48,33 +43,35 @@ pub async fn send_message_with_retry(request: JsonRequest<SendMessage>) -> Respo
 
 pub fn save_preferences(chat_id: i64, preferences: &ChatPreferences) -> std::io::Result<()> {
     let dir = Path::new("preferences");
-    if !dir.exists() {
-        DirBuilder::new().create(dir)?;
+    fs::create_dir_all(dir)?;
+    let target = dir.join(format!("{chat_id}.json"));
+    let tmp = dir.join(format!("{chat_id}.json.tmp"));
+    let json = serde_json::to_string(preferences).map_err(std::io::Error::other)?;
+    if let Err(err) = fs::write(&tmp, json).and_then(|()| fs::rename(&tmp, &target)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
     }
-    let filename = format!("preferences/{}.json", chat_id);
-    let json = serde_json::to_string(preferences).unwrap();
-    let mut file = File::create(filename)?;
-    file.write_all(json.as_bytes())?;
     Ok(())
 }
 
 pub fn load_preferences(chat_id: i64) -> ChatPreferences {
-    let filename = format!("preferences/{}.json", chat_id);
-    match File::open(&filename) {
-        Ok(mut file) => {
-            let mut json = String::new();
-            file.read_to_string(&mut json).unwrap();
-            serde_json::from_str(&json).unwrap()
-        }
-        Err(_) => {
-            // Return a new ChatPreferences with default values
-            ChatPreferences {
-                embed_twitter: true,
-                embed_tiktok: true,
-                embed_instagram: true,
-                embed_x: true,
-                instagram_domain: InstagramDomainChoice::Kkinstagram,
-            }
+    let filename = format!("preferences/{chat_id}.json");
+    let defaults = || ChatPreferences {
+        embed_twitter: true,
+        embed_tiktok: true,
+        embed_instagram: true,
+        embed_x: true,
+        instagram_domain: InstagramDomainChoice::Kkinstagram,
+    };
+    match fs::read_to_string(&filename) {
+        Ok(json) => serde_json::from_str(&json).unwrap_or_else(|err| {
+            log::warn!("Failed to parse {filename}: {err}; using defaults");
+            defaults()
+        }),
+        Err(err) if err.kind() == ErrorKind::NotFound => defaults(),
+        Err(err) => {
+            log::warn!("Failed to read {filename}: {err}; using defaults");
+            defaults()
         }
     }
 }

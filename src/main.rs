@@ -8,7 +8,10 @@ use crate::{
 use dotenv::dotenv;
 use regex::Regex;
 use std::collections::HashMap;
-use teloxide::{prelude::*, types::ReplyParameters};
+use teloxide::{
+    prelude::*,
+    types::{Me, ReplyParameters},
+};
 
 #[tokio::main]
 async fn main() {
@@ -21,7 +24,7 @@ async fn main() {
 
     teloxide::repl(bot, answer).await;
 
-    async fn answer(bot: Bot, msg: Message) -> ResponseResult<()> {
+    async fn answer(bot: Bot, msg: Message, me: Me) -> ResponseResult<()> {
         let text = msg.text().unwrap_or_default();
         let chat_id = msg.chat.id.0;
         helpers::load_preferences(chat_id);
@@ -32,7 +35,7 @@ async fn main() {
 
         log::info!("Received message: {}", text);
 
-        commands::handler(bot.clone(), msg.clone(), preferences).await?;
+        commands::handler(bot.clone(), msg.clone(), me.username(), preferences).await?;
 
         let instagram_domain_str = match preferences.instagram_domain {
             InstagramDomainChoice::Ddinstagram => "ddinstagram.com",
@@ -41,34 +44,34 @@ async fn main() {
             InstagramDomainChoice::Kksave => "kksave.com",
             InstagramDomainChoice::Zzinstagram => "zzinstagram.com",
         };
-        let instagram_replacement = format!("{}/{}", instagram_domain_str, "${chunk}");
+        let instagram_replacement = format!("${{prefix}}https://{instagram_domain_str}/${{chunk}}");
 
         let url_patterns = vec![
             (
-                Regex::new(r"(?P<url>\btwitter.com/)(?P<chunk>\S+)").unwrap(),
-                "vxtwitter.com/${chunk}",
+                Regex::new(r#"(?i)(?P<prefix>^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?twitter\.com/(?P<chunk>[^\s?]+)(?:\?\S*)?"#).unwrap(),
+                "${prefix}https://vxtwitter.com/${chunk}",
                 &preferences.embed_twitter,
             ),
             (
-                Regex::new(r"(?P<url>\btiktok.com/)(?P<chunk>\S+)").unwrap(),
-                "kktiktok.com/${chunk}",
+                Regex::new(r#"(?i)(?P<prefix>^|[\s(<\[{"'])https?://(?:(?:www|m)\.|(?P<subd>(?:vm|vt)\.))?tiktok\.com/(?P<chunk>[^\s?]+)(?:\?\S*)?"#).unwrap(),
+                "${prefix}https://${subd}kktiktok.com/${chunk}",
                 &preferences.embed_tiktok,
             ),
             (
-                Regex::new(r"(?P<url>\binstagram.com/)(?P<chunk>\S+)").unwrap(),
+                Regex::new(r#"(?i)(?P<prefix>^|[\s(<\[{"'])https?://(?:(?:www|m)\.)?instagram\.com/(?P<chunk>[^\s?]+)(?:\?\S*)?"#).unwrap(),
                 &instagram_replacement,
                 &preferences.embed_instagram,
             ),
             (
-                Regex::new(r"(?P<url>\bx.com\b/)(?P<chunk>\S+)").unwrap(),
-                "fixvx.com/${chunk}",
+                Regex::new(r#"(?i)(?P<prefix>^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?x\.com/(?P<chunk>[^\s?]+)(?:\?\S*)?"#).unwrap(),
+                "${prefix}https://fixvx.com/${chunk}",
                 &preferences.embed_x,
             ),
         ];
 
         let anti_url_patterns = [
-            Regex::new(r"(?P<url>twitter.com/i/events/\S+)").unwrap(),
-            Regex::new(r"(?P<url>twitter.com/i/spaces/\S+)").unwrap(),
+            Regex::new(r#"(?i)(?:^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?(?:twitter|x)\.com/i/events/\S+"#).unwrap(),
+            Regex::new(r#"(?i)(?:^|[\s(<\[{"'])https?://(?:(?:www|mobile|m)\.)?(?:twitter|x)\.com/i/spaces/\S+"#).unwrap(),
         ];
 
         for (re, replacement, enabled) in url_patterns {
@@ -77,8 +80,7 @@ async fn main() {
                 && !anti_url_patterns.iter().any(|re| re.is_match(text))
             {
                 log::info!("URL detected: {}", text);
-                let url_without_tracking = text.split('?').next().unwrap_or(text);
-                let new_url = re.replace(url_without_tracking, replacement);
+                let new_url = re.replace(text, replacement);
                 log::info!("New URL: {}", new_url);
                 let _ = send_message_with_retry(
                     bot.send_message(msg.chat.id, new_url)

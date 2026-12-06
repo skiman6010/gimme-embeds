@@ -60,12 +60,13 @@ pub struct ChatPreferences {
 pub async fn handler(
     bot: Bot,
     msg: Message,
+    bot_username: &str,
     preferences: &mut ChatPreferences,
 ) -> ResponseResult<()> {
     let text = msg.text().unwrap_or_default();
     let chat_id = msg.chat.id.0;
 
-    if let Ok(command) = Command::parse(text, "embeds") {
+    if let Ok(command) = Command::parse(text, bot_username) {
         match command {
             Command::Help => {
                 let _ = send_message_with_retry(
